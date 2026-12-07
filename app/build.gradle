@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+android {
+    namespace 'br.com.garagemts7'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'br.com.garagemts7'
+        minSdk 27
+        targetSdk 34
+        manifestPlaceholders = [appLabel: 'Painel Aircross']
+        versionCode 18
+        versionName '3.3'
+    }
+    buildTypes {
+        debug {
+            if (project.hasProperty('instalacaoParalela')) {
+                applicationIdSuffix '.teste'
+                manifestPlaceholders = [appLabel: 'Painel Aircross (teste)']
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

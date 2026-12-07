@@ -1,0 +1,19 @@
+Painel Aircross 2.5 — integração com a central TS7
+
+Veículo de referência: Citroën Aircross 2015.
+Perfil da central fotografada: Raise 02, PSA Peugeot Citroën 96,
+perfil 2015 408 (12), configuração Public.
+Firmware exibido: Ts7.4.6-100-991-A3A39D-241228-TS.zip.
+
+O perfil é consultável em Diagnóstico. Os cartões mostram “Sem sinal”
+quando a central não fornece dados confirmados. A opção Prévia dos faróis
+demonstra a iluminação do desenho. O monitor separado registra brilho,
+modo noturno e estado da tela do Android para comparação com marcadores
+manuais. Esses registros ainda não são leituras do CAN. Para validar a
+detecção automática, é preciso testar na TS7 e identificar um evento
+observável ou uma interface de leitura autorizada pelo firmware.
+
+GPS pode fornecer velocidade para o painel e a animação. OBD2 permanece
+opcional e acrescenta leituras compatíveis quando conectado. O clima usa
+localização aproximada, mediante ativação, e consulta o Open-Meteo.
+

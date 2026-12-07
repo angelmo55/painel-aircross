@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body,#map,#base,#marks{margin:0;width:100%;height:100%;overflow:hidden}body{background:#101c29;font:13px sans-serif}
+#map{touch-action:none;position:relative}#base,#marks{position:absolute;inset:0}#base{filter:grayscale(.86) invert(.9) hue-rotate(180deg) contrast(.96) brightness(.84)}#marks{pointer-events:none}
+.tile{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none}
+#controls{position:absolute;right:11px;top:11px;display:flex;flex-direction:column;gap:5px}
+button{background:#112337;color:#fff;border:1px solid #3c5d75;border-radius:10px;min-width:43px;min-height:39px;font-size:19px;box-shadow:0 3px 8px #0009}
+#credits{position:absolute;bottom:0;right:0;background:#071521;color:#fff;padding:3px 6px;font-size:10px}
+#credits a{color:#b9eaff}
+</style>
+<div id="map"><div id="base"></div><canvas id="marks"></canvas>
+<div id="controls"><button onclick="zoom(1)" aria-label="Aproximar">+</button><button onclick="zoom(-1)" aria-label="Afastar">−</button></div>
+<div id="credits">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></div></div>
+<script>
+const map=document.getElementById('map'),base=document.getElementById('base'),marks=document.getElementById('marks');
+let z=4,lat=-14.2,lon=-51.9,gps=null,route=[],pins=[],drag=null,frame=0,following=true;
+const tiles=new Map();
+let gpsAnimation=null,markerBearing=null;
+const angleDelta=(a,b)=>((b-a+540)%360)-180;
+function sampleGps(now){
+ if(!gpsAnimation)return false;
+ const m=gpsAnimation,u=Math.min(1,Math.max(0,(now-m.start)/650));
+ const t=u*u*(3-2*u);
+ gps=[m.from[0]+(m.to[0]-m.from[0])*t,m.from[1]+angleDelta(m.from[1],m.to[1])*t];
+ if(m.heading!==null)markerBearing=m.heading+angleDelta(m.heading,m.targetHeading)*t;
+ if(u===1){gps=m.to;gpsAnimation=null}
+ if(following){lat=gps[0];lon=gps[1]}
+ return gpsAnimation!==null;
+}
+function worldY(a,n){return (1-Math.asinh(Math.tan(Math.max(-85,Math.min(85,a))*Math.PI/180))/Math.PI)*n/2}
+function worldX(b,n){return (b+180)*n/360}
+function zoom(d){z=Math.max(3,Math.min(18,z+d));wake()}
+function locate(){if(gps){lat=gps[0];lon=gps[1];z=Math.max(z,15);following=true;wake()}}
+function setGps(a,b,bearing){
+ const next=[a,b], now=performance.now();
+ sampleGps(now);
+ if(!gps || Math.abs(gps[0]-a)>.03 || Math.abs(angleDelta(gps[1],b))>.03){
+  if(!gps && following)z=15;
+  gps=next;
+  gpsAnimation=null;
+  if(Number.isFinite(bearing))markerBearing=bearing;
+  if(following){lat=a;lon=b}
+ }else{
+  const desired=Number.isFinite(bearing)?bearing:markerBearing;
+  if(markerBearing===null && desired!==null)markerBearing=desired;
+  gpsAnimation={from:gps,to:next,start:now,heading:markerBearing,targetHeading:desired};
+ }
+ wake()
+}
+function clearGps(){gps=null;gpsAnimation=null;markerBearing=null;wake()}
+function setPins(data){pins=data;if(data.length){lat=data[0][0];lon=data[0][1];following=false}wake()}
+function setRoute(data){route=data;fitRoute()}
+function fitRoute(){const data=route;if(data.length){
+ const start=data[0],end=data[data.length-1];lat=(start[0]+end[0])/2;lon=(start[1]+end[1])/2;following=false;
+ let loA=90,hiA=-90,loB=180,hiB=-180;for(const p of data){loA=Math.min(loA,p[0]);hiA=Math.max(hiA,p[0]);loB=Math.min(loB,p[1]);hiB=Math.max(hiB,p[1])}
+ lat=(loA+hiA)/2;lon=(loB+hiB)/2;z=16;
+ while(z>3){const n=256*Math.pow(2,z);if(worldX(hiB,n)-worldX(loB,n)<map.clientWidth*.76 && worldY(loA,n)-worldY(hiA,n)<map.clientHeight*.7)break;z--}
+ }wake()}
+function wake(){if(!frame)frame=requestAnimationFrame(draw)}
+function draw(now){
+ frame=0;const moving=sampleGps(now);const w=map.clientWidth,h=map.clientHeight,n=1<<z,world=n*256;
+ const left=worldX(lon,world)-w/2,top=worldY(lat,world)-h/2;
+ const use=new Set();
+ for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++){
+  for(let y=Math.max(0,Math.floor(top/256));y<n&&y<=Math.floor((top+h)/256);y++){
+   const key=z+'/'+x+'/'+y;use.add(key);let el=tiles.get(key);
+   if(!el){el=new Image();el.className='tile';el.draggable=false;el.src='https://tile.openstreetmap.org/'+z+'/'+((x%n+n)%n)+'/'+y+'.png';tiles.set(key,el);base.appendChild(el)}
+   el.style.transform='translate('+Math.round(x*256-left)+'px,'+Math.round(y*256-top)+'px)';
+  }
+ }
+ for(const [key,tile] of tiles)if(!use.has(key)){tile.remove();tiles.delete(key)}
+ const scale=Math.min(2,devicePixelRatio||1); marks.width=w*scale;marks.height=h*scale;
+ const c=marks.getContext('2d');c.scale(scale,scale);
+ const screen=p=>[worldX(p[1],world)-left,worldY(p[0],world)-top];
+ if(route.length){c.beginPath();route.forEach((p,i)=>{const q=screen(p);if(!i)c.moveTo(q[0],q[1]);else c.lineTo(q[0],q[1])});c.lineCap='round';c.lineJoin='round';c.lineWidth=8;c.strokeStyle='#102d48';c.stroke();c.lineWidth=5;c.strokeStyle='#59e7ff';c.stroke()}
+ function dot(p,color,size){const q=screen(p);c.beginPath();c.arc(q[0],q[1],size,0,7);c.fillStyle=color;c.fill();c.lineWidth=2;c.strokeStyle='#fff';c.stroke()}
+ if(route.length){dot(route[0],'#38cead',6);dot(route[route.length-1],'#f77255',7)}
+ else for(const p of pins)dot(p,'#e27e31',5);
+ if(gps){
+  const [x,y]=screen(gps);
+  c.save();c.translate(x,y);
+  c.beginPath();c.arc(0,0,17,0,7);c.fillStyle='#2aaafa42';c.fill();
+  c.lineWidth=2;c.strokeStyle='#f2fbff';c.lineJoin='round';c.fillStyle='#1686fa';
+  c.beginPath();
+  if(markerBearing===null){
+   c.moveTo(-5,-9);c.quadraticCurveTo(0,-12,5,-9);
+   c.lineTo(7,-3);c.lineTo(7,8);c.lineTo(-7,8);c.lineTo(-7,-3);c.closePath();
+  }else{
+   c.rotate(markerBearing*Math.PI/180);
+   c.moveTo(0,-12);c.lineTo(9,9);c.lineTo(0,5);c.lineTo(-9,9);c.closePath();
+  }
+  c.fill();c.stroke();
+  if(markerBearing===null){c.fillStyle='#bfeaff';c.fillRect(-4,-4,8,4)}
+  c.restore();
+ }
+ if(moving)wake();
+}
+map.addEventListener('pointerdown',e=>{if(e.target.closest('button,a'))return;drag=[e.clientX,e.clientY];map.setPointerCapture(e.pointerId)});
+map.addEventListener('pointermove',e=>{if(!drag)return;following=false;const n=256*(1<<z),x=worldX(lon,n)+drag[0]-e.clientX,y=worldY(lat,n)+drag[1]-e.clientY;lon=((x/n*360%360)+360)%360-180;lat=Math.max(-85,Math.min(85,Math.atan(Math.sinh(Math.PI*(1-2*Math.min(n,Math.max(0,y))/n)))*180/Math.PI));drag=[e.clientX,e.clientY];wake()});
+map.addEventListener('pointerup',()=>drag=null);map.addEventListener('pointercancel',()=>drag=null);
+window.addEventListener('resize',wake);wake();
+</script>
